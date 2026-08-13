@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>车间过程问题收集表</title>
+    <!-- 引入 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 SheetJS 用于导出 Excel -->
+    <script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
+    <style>
+        body { font-family: 'PingFang SC', 'Helvetica Neue', Arial, sans-serif; background-color: #f3f4f6; -webkit-tap-highlight-color: transparent; }
+        .glass-panel { background: white; border-radius: 16px; box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1); border: 1px solid rgba(229, 231, 235, 0.5); }
+        .time-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; max-height: 300px; overflow-y: auto; }
+        .time-card { border: 1px solid #e5e7eb; border-radius: 8px; padding: 8px; text-align: center; transition: all 0.2s; font-size: 0.875rem; }
+        .time-card.selected { background-color: #eff6ff; border-color: #3b82f6; color: #1d4ed8; font-weight: 600; }
+        .input-box { width: 100%; padding: 10px; border: 1px solid #d1d5db; border-radius: 8px; background-color: #f9fafb; font-size: 16px; outline: none; }
+        .input-box:focus { border-color: #3b82f6; background-color: #fff; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.1); }
+        .detail-card { border-left: 4px solid #3b82f6; animation: slideDown 0.3s ease-out; }
+        @keyframes slideDown { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: translateY(0); } }
+        ::-webkit-scrollbar { width: 4px; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 2px; }
+    </style>
+</head>
+<body class="pb-24">
+
+    <!-- 顶部导航 -->
+    <header class="bg-blue-600 text-white p-4 sticky top-0 z-50 shadow-md">
+        <div class="flex justify-between items-center">
+            <h1 class="text-lg font-bold">🛠️ 车间过程问题收集</h1>
+            <div class="text-xs bg-blue-700 px-2 py-1 rounded" id="dateDisplay"></div>
+        </div>
+    </header>
+
+    <div class="max-w-3xl mx-auto p-4 space-y-4">
+        
+        <!-- 1. 基础信息 -->
+        <div class="glass-panel p-4">
+            <h2 class="text-sm font-bold text-gray-500 uppercase mb-3 tracking-wider">📋 基础信息</h2>
+            <div class="grid grid-cols-2 gap-3 mb-3">
+                <div>
+                    <label class="block text-xs text-gray-500 mb-1">姓名/工号</label>
+                    <!-- 添加 input 监听事件 -->
+                    <input type="text" id="username" class="input-box" placeholder="请输入姓名" oninput="checkPermissions()">
+                </div>
+                <div>
+                    <label class="block text-xs text-gray-500 mb-1">当前班次</label>
+                    <div class="flex rounded-md shadow-sm" role="group">
+                        <button type="button" id="btnDay" onclick="setShift('day')" class="flex-1 px-4 py-2 text-sm font-medium text-white bg-blue-600 border border-blue-600 rounded-l-lg hover:bg-blue-700">白班</button>
+                        <button type="button" id="btnNight" onclick="setShift('night')" class="flex-1 px-4 py-2 text-sm font-medium text-gray-900 bg-white border border-gray-200 rounded-r-lg hover:bg-gray-50">夜班</button>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 mb-3">
+                <div>
+                    <label class="block text-xs text-gray-500 mb-1">产品名称/型号</label>
+                    <input type="text" id="productName" class="input-box" placeholder="例: A-123">
+                </div>
+                <div>
+                    <label class="block text-xs text-gray-500 mb-1">工序号</label>
+                    <input type="text" id="opNumber" class="input-box" placeholder="例: OP-10">
+                </div>
+            </div>
+        </div>
+
+        <!-- 2. 节拍设置 -->
+        <div class="glass-panel p-4 bg-yellow-50 border-yellow-100">
+            <h2 class="text-sm font-bold text-yellow-700 mb-2 flex items-center">
+                <svg class="w-4 h-4 mr-1" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+                ⚡ 生产节拍设置
+            </h2>
+            <div class="flex items-center justify-between">
+                <label class="text-sm text-gray-600">单件标准节拍 (秒/pcs)</label>
+                <input type="number" id="cycleTime" class="input-box w-32 text-right font-bold text-blue-600" placeholder="0" oninput="recalculateAll()">
+            </div>
+            <p class="text-xs text-gray-400 mt-1">* 此数据将用于计算计划产量和OEE</p>
+        </div>
+
+        <!-- 3. 时段选择 -->
+        <div class="glass-panel p-4">
+            <div class="flex justify-between items-center mb-3">
+                <h2 class="text-sm font-bold text-gray-500 uppercase tracking-wider">⏰ 选择时段</h2>
+                <span class="text-xs bg-blue-100 text-blue-800 px-2 py-1 rounded-full" id="selectedCount">已选 0 个</span>
+            </div>
+            <div id="timeGrid" class="time-grid"></div>
+        </div>
+
+        <!-- 4. 动态详情录入 -->
+        <div class="glass-panel p-4 min-h-[200px]">
+            <h2 class="text-sm font-bold text-gray-500 uppercase mb-3 tracking-wider">📝 时段详情</h2>
+            <div id="dynamicFormContainer" class="space-y-4">
+                <div class="text-center py-8 text-gray-400 text-sm">请先在上方选择时间段</div>
+            </div>
+            <div class="mt-6 p-3 bg-green-50 rounded-lg border border-green-200 flex justify-between items-center hidden" id="summaryCard">
+                <span class="text-green-800 font-medium">本时段累计产量</span>
+                <span class="text-2xl font-bold text-green-600" id="totalQtyDisplay">0</span>
+                <span class="text-green-600 text-sm">pcs</span>
+            </div>
+        </div>
+
+    </div>
+
+    <!-- 5. 底部操作栏 -->
+    <div class="fixed bottom-0 left-0 w-full bg-white border-t p-4 shadow-lg z-40">
+        <div class="max-w-3xl mx-auto space-y-2">
+            <!-- 提交按钮：现在所有用户都可以使用 -->
+            <button onclick="submitData()" class="w-full bg-green-600 text-white font-bold py-3 rounded-xl shadow-lg active:scale-95 transition-transform flex justify-center items-center">
+                <svg class="w-5 h-5 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
+                提交记录
+            </button>
+            
+            <!-- 导出按钮：只有白名单用户可见 -->
+            <button id="exportBtn" onclick="exportExcel()" class="hidden w-full bg-white border border-gray-300 text-gray-700 font-bold py-3 rounded-xl shadow-sm active:bg-gray-50 transition-colors flex justify-center items-center">
+                <svg class="w-5 h-5 mr-2 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                导出 Excel 报表
+            </button>
+        </div>
+    </div>
+
+    <!-- 提示框 -->
+    <div id="toast" class="fixed top-20 left-1/2 transform -translate-x-1/2 bg-gray-800 text-white px-4 py-2 rounded-full text-sm opacity-0 pointer-events-none transition-opacity duration-300 z-50"></div>
+
+    <script>
+        // 全局状态
+        let currentShift = 'day';
+        let selectedTimes = [];
+        
+        // 权限白名单 (仅用于导出权限)
+        const authorizedUsers = ["陈笑", "马传喜"];
+
+        const shifts = {
+            day: {
+                label: '白班 (08:30 - 20:30)',
+                slots: ["08:30-09:30", "09:30-10:30", "10:30-11:30", "11:30-12:30", "12:30-13:30", "13:30-14:30", "14:30-15:30", "15:30-16:30", "16:30-17:30", "17:30-18:30", "18:30-19:30", "19:30-20:30"]
+            },
+            night: {
+                label: '夜班 (20:30 - 08:30)',
+                slots: ["20:30-21:30", "21:30-22:30", "22:30-23:30", "23:30-00:30", "00:30-01:30", "01:30-02:30", "02:30-03:30", "03:30-04:30", "04:30-05:30", "05:30-06:30", "06:30-07:30", "07:30-08:30"]
+            }
+        };
+
+        // 初始化
+        document.addEventListener('DOMContentLoaded', () => {
+            document.getElementById('dateDisplay').innerText = new Date().toLocaleDateString('zh-CN');
+            setShift('day');
+            checkPermissions(); 
+        });
+
+        // --- 权限控制逻辑 (仅控制导出按钮) ---
+        function checkPermissions() {
+            const usernameInput = document.getElementById('username').value.trim();
+            const exportBtn = document.getElementById('exportBtn');
+            
+            // 判断是否在白名单中
+            const isAuthorized = authorizedUsers.includes(usernameInput);
+
+            if (isAuthorized) {
+                exportBtn.classList.remove('hidden');
+            } else {
+                exportBtn.classList.add('hidden');
+            }
+        }
+        // ---------------------------------------
+
+        function setShift(type) {
+            currentShift = type;
+            selectedTimes = []; 
+            const btnDay = document.getElementById('btnDay');
+            const btnNight = document.getElementById('btnNight');
+            
+            if(type === 'day') {
+                btnDay.className = "flex-1 px-4 py-2 text-sm font-medium text-white bg-blue-600 border border-blue-600 rounded-l-lg";
+                btnNight.className = "flex-1 px-4 py-2 text-sm font-medium text-gray-900 bg-white border border-gray-200 rounded-r-lg";
+            } else {
+                btnDay.className = "flex-1 px-4 py-2 text-sm font-medium text-gray-900 bg-white border border-gray-200 rounded-l-lg";
+                btnNight.className = "flex-1 px-4 py-2 text-sm font-medium text-white bg-indigo-600 border border-indigo-600 rounded-r-lg";
+            }
+            renderTimeGrid();
+            renderDynamicForm();
+        }
+
+        function renderTimeGrid() {
+            const container = document.getElementById('timeGrid');
+            container.innerHTML = '';
+            const slots = shifts[currentShift].slots;
+            slots.forEach(time => {
+                const el = document.createElement('div');
+                el.className = `time-card ${selectedTimes.includes(time) ? 'selected' : 'bg-white text-gray-700'}`;
+                el.innerText = time;
+                el.onclick = () => toggleTime(time);
+                container.appendChild(el);
+            });
+        }
+
+        function toggleTime(time) {
+            if (selectedTimes.includes(time)) {
+                selectedTimes = selectedTimes.filter(t => t !== time);
+            } else {
+                selectedTimes.push(time);
+            }
+            renderTimeGrid();
+            renderDynamicForm();
+        }
+
+        function renderDynamicForm() {
+            const container = document.getElementById('dynamicFormContainer');
+            container.innerHTML = '';
+            document.getElementById('selectedCount').innerText = `已选 ${selectedTimes.length} 个`;
+
+            if (selectedTimes.length === 0) {
+                container.innerHTML = `<div class="text-center py-8 text-gray-400 text-sm">请先在上方选择时间段</div>`;
+                document.getElementById('summaryCard').classList.add('hidden');
+                return;
+            }
+            selectedTimes.sort();
+            selectedTimes.forEach((time, index) => {
+                const card = document.createElement('div');
+                card.className = 'detail-card bg-white p-3 rounded shadow-sm border border-gray-100';
+                card.innerHTML = `
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="font-bold text-blue-600 bg-blue-50 px-2 py-1 rounded text-xs">${time}</span>
+                    </div>
+                    <div class="space-y-2">
+                        <textarea id="desc-${index}" class="input-box text-sm" rows="2" placeholder="描述问题或异常..."></textarea>
+                        <div class="grid grid-cols-2 gap-2">
+                            <div>
+                                <label class="text-xs text-gray-500 block mb-1">实际产量 (pcs)</label>
+                                <input type="number" id="qty-${index}" class="input-box bg-green-50" oninput="updateTotalQty()" placeholder="0">
+                            </div>
+                            <div>
+                                <label class="text-xs text-gray-500 block mb-1">停机时长 (min)</label>
+                                <input type="number" id="downtime-${index}" class="input-box bg-red-50" placeholder="0">
+                            </div>
+                        </div>
+                    </div>
+                `;
+                container.appendChild(card);
+            });
+        }
+
+        function updateTotalQty() {
+            let total = 0;
+            selectedTimes.forEach((_, index) => {
+                const val = document.getElementById(`qty-${index}`).value;
+                total += (Number(val) || 0);
+            });
+            document.getElementById('totalQtyDisplay').innerText = total;
+            document.getElementById('summaryCard').classList.remove('hidden');
+            return total;
+        }
+
+        function calculateMetrics(cycleTime, totalQty) {
+            const workMinutes = 630;
+            if (!cycleTime || cycleTime <= 0) return { planInput: '-', oee: '-', theoreticalDowntime: '-' };
+            const planInput = (workMinutes * 60 / cycleTime).toFixed(2);
+            const oee = totalQty > 0 ? (totalQty / planInput * 100).toFixed(2) + '%' : '0%';
+            let oeeRatio = totalQty > 0 ? (totalQty / planInput) : 0;
+            const theoreticalDowntime = (567 - (oeeRatio * 567)).toFixed(2);
+            return { planInput, oee, theoreticalDowntime };
+        }
+
+        function submitData() {
+            const user = document.getElementById('username').value.trim();
+            const prod = document.getElementById('productName').value.trim();
+            const op = document.getElementById('opNumber').value.trim();
+            const cycle = document.getElementById('cycleTime').value;
+
+            // 1. 基础信息验证
+            if (!user || !prod || !op || !cycle) {
+                showToast("请填写完整基础信息！", "error");
+                return;
+            }
+            if (selectedTimes.length === 0) {
+                showToast("请至少选择一个时段！", "error");
+                return;
+            }
+
+            // 【修复点】移除了对用户的权限检查，现在所有填写了名字的人都可以提交
+            
+            // 2. 收集并保存数据
+            let records = JSON.parse(localStorage.getItem('workshopRecords') || '[]');
+            let totalQty = updateTotalQty();
+            let metrics = calculateMetrics(Number(cycle), totalQty);
+            
+            // 标记提交者权限状态
+            const isAuthorized = authorizedUsers.includes(user);
+
+            const currentRecord = {
+                id: Date.now(),
+                timestamp: new Date().toLocaleString(),
+                user, 
+                product: prod, 
+                op, 
+                shift: currentShift === 'day' ? '白班' : '夜班',
+                cycleTime: Number(cycle),
+                totalQty,
+                planInput: metrics.planInput,
+                oee: metrics.oee,
+                theoreticalDowntime: metrics.theoreticalDowntime,
+                isAuthorized: isAuthorized, // 记录提交者是否有权限
+                details: selectedTimes.map((t, i) => ({
+                    time: t,
+                    desc: document.getElementById(`desc-${i}`).value,
+                    qty: document.getElementById(`qty-${i}`).value,
+                    downtime: document.getElementById(`downtime-${i}`).value
+                }))
+            };
+
+            records.push(currentRecord);
+            localStorage.setItem('workshopRecords', JSON.stringify(records));
+            
+            // 【修复点】所有用户提交成功都显示相同的提示，不再区分权限
+            showToast("提交成功！数据已保存。", "success");
+            
+            // 重置表单
+            document.getElementById('dynamicFormContainer').innerHTML = '提交完成，请继续录入。';
+            selectedTimes = [];
+            renderTimeGrid();
+        }
+
+        function exportExcel() {
+            const records = JSON.parse(localStorage.getItem('workshopRecords') || '[]');
+            if (records.length === 0) {
+                showToast("暂无数据可导出", "warning");
+                return;
+            }
+
+            const exportData = records.map(rec => ({
+                "提交时间": rec.timestamp,
+                "姓名": rec.user,
+                "权限状态": rec.isAuthorized ? "管理员" : "普通员工",
+                "班次": rec.shift,
+                "产品型号": rec.product,
+                "工序": rec.op,
+                "单件节拍(s)": rec.cycleTime,
+                "累计产量(pcs)": rec.totalQty,
+                "计划投入量": rec.planInput,
+                "OEE": rec.oee,
+                "理论停机": rec.theoreticalDowntime,
+                "时段详情": JSON.stringify(rec.details)
+            }));
+
+            const ws = XLSX.utils.json_to_sheet(exportData);
+            ws['!cols'] = [
+                {wch:20}, {wch:10}, {wch:10}, {wch:8}, {wch:15}, {wch:10}, {wch:10}, 
+                {wch:10}, {wch:10}, {wch:10}, {wch:10}, {wch:40}
+            ];
+
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, "生产记录表");
+            XLSX.writeFile(wb, `生产报表_${new Date().toLocaleDateString()}.xlsx`);
+            showToast("导出成功", "success");
+        }
+
+        function showToast(msg, type) {
+            const el = document.getElementById('toast');
+            el.innerText = msg;
+            el.style.backgroundColor = type === 'error' ? '#ef4444' : (type === 'warning' ? '#f59e0b' : '#374151');
+            el.style.opacity = '1';
+            setTimeout(() => { el.style.opacity = '0'; }, 2500);
+        }
+    </script>
+</body>
+</html>
